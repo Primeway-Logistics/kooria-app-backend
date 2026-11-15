@@ -1,6 +1,6 @@
 # Kooria Express - Master Backend API (v3.4.1)
 
-This repository contains the complete Node.js/Express backend and Supabase integration for both the **Kooria Express Customer App** and **Kooria Rider Fleet App**.
+This repository contains the complete Node.js/Express backend and Supabase integration for both the **Kooria Express Customer App** and **Kooria Rider Fleet App** (61 Operational Endpoints).
 
 ## Base URL
 - **Production URL (Live):** `https://kooria-express-api.onrender.com`
@@ -20,7 +20,7 @@ Authorization: Bearer <Supabase_Access_Token>
 ### 1.1 Splash Screen Network Status
 - **Endpoint:** `GET /`
 - **Auth Required:** No
-- **Description:** Returns online rider count (`420`), active corridors, SLA metrics, and hub sync progress (`78%`) for Customer & Rider splash screens.
+- **Description:** Returns online rider count (`420`), active corridors, and SLA metrics (`20 mins`) for Customer & Rider splash screens.
 
 ### 1.2 Public Quick Track by Waybill
 - **Endpoint:** `GET /api/v1/orders/track/:waybill`
@@ -84,7 +84,7 @@ Authorization: Bearer <Supabase_Access_Token>
   "channel": "sms"
 }
 ```
-- **Notes:** `channel` accepts `"sms"`, `"whatsapp"`, or `"call"`. Also returns `active_waybill_banner` if the phone number has an active delivery awaiting handshake.
+- **Notes:** `channel` accepts `"sms"`, `"whatsapp"`, or `"call"`. Returns `dev_otp_preview` for immediate testing and `active_waybill_banner` if the phone number has an active delivery awaiting handshake.
 
 ### 2.5 Verify 6-Digit Phone Code
 - **Endpoint:** `POST /api/v1/auth/verify-otp`
@@ -109,9 +109,10 @@ Authorization: Bearer <Supabase_Access_Token>
 ```
 - **Notes:** `identifier` accepts either the rider's Driver ID (`KR-402`) or Registered Mobile (`+2348012345678`).
 
-### 2.7 Submit 4-Step Rider Onboarding & KYC Verification ("Apply to Ride")
+### 2.7 Submit / Save 4-Step Rider Onboarding & KYC Verification ("Submit Documents" or "Save and continue later")
 - **Endpoint:** `POST /api/v1/riders/onboarding/kyc`
 - **Auth Required:** Yes
+- **Description:** Submits all 4 KYC compliance documents to Leadway Assurance, LASDRI & NPF E-Registry, or saves a draft when `"save_for_later": true` is passed.
 - **Request Body (JSON):**
 ```json
 {
@@ -134,9 +135,24 @@ Authorization: Bearer <Supabase_Access_Token>
 }
 ```
 
-### 2.8 Get Rider Onboarding Progress & Compliance Status
+### 2.8 Upload Individual Rider KYC Document Slot ("SELECT FILE" / "CAPTURE")
+- **Endpoint:** `POST /api/v1/riders/onboarding/kyc/document`
+- **Auth Required:** Yes
+- **Description:** Uploads or updates an individual KYC card on Step 2 (`Identity & Vehicle Verification`).
+- **Allowed `document_type` values:** `"nin_verification"`, `"passport_photo"`, `"id_documentation"`, `"motorcycle_registration"`.
+- **Request Body (JSON):**
+```json
+{
+  "document_type": "nin_verification",
+  "file_url": "https://.../vnin-slip.pdf",
+  "document_number": "VNIN-8821"
+}
+```
+
+### 2.9 Get Rider Onboarding Progress & 4-Card KYC Status
 - **Endpoint:** `GET /api/v1/riders/onboarding/status`
 - **Auth Required:** Yes
+- **Description:** Returns the 4-step progress tracker (`1. Personal -> 2. KYC Docs -> 3. Vehicle -> 4. Payout`) and the status/file URLs of the 4 KYC verification cards (`NIN Verification • NIMC Sync`, `Passport Photograph • Light background`, `ID Documentation • Front & Back`, `Motorcycle Registration • MOT Approved`).
 
 ---
 
@@ -171,11 +187,11 @@ Authorization: Bearer <Supabase_Access_Token>
 - **Request Body (JSON):**
 ```json
 {
-  "pin": "4821",
-  "type": "safedrop"
+  "pin": "1234",
+  "type": "safepass"
 }
 ```
-- **Notes:** `type` can be `"safedrop"` (Customer handover PIN) or `"safepass"` (Rider login PIN).
+- **Notes:** Uses `upsert` so it never fails if a profile row is missing. `type` can be `"safedrop"` (Customer handover PIN) or `"safepass"` (Rider login PIN). If `type` is omitted, it updates both PINs automatically.
 
 ---
 
@@ -639,7 +655,7 @@ Authorization: Bearer <Supabase_Access_Token>
 
 ---
 
-## 9. Push & In-App Notifications (Bell Icon)
+## 9. Push, In-App Notifications & Rider Dispatch Feed
 
 ### 9.1 Register Device Push Token (FCM / Expo)
 - **Endpoint:** `POST /api/v1/notifications/device-token`
@@ -651,7 +667,7 @@ Authorization: Bearer <Supabase_Access_Token>
 }
 ```
 
-### 9.2 Get In-App Notifications & Unread Badge Count
+### 9.2 Get In-App Notifications & Unread Badge Count (Customer & Rider Bell Icon)
 - **Endpoint:** `GET /api/v1/notifications`
 - **Auth Required:** Yes
 
@@ -659,6 +675,57 @@ Authorization: Bearer <Supabase_Access_Token>
 - **Endpoint:** `PATCH /api/v1/notifications/:id/read`
 - **Auth Required:** Yes
 
-### 9.4 Mark All Notifications as Read
+### 9.4 Mark All Notifications as Read ("Mark read" / Checkmark Icon)
 - **Endpoint:** `PATCH /api/v1/notifications/read-all`
 - **Auth Required:** Yes
+
+### 9.5 Get Full Rider Notifications & Dispatch Feed Screen ("Lagos Mainland & Island Feed")
+- **Endpoint:** `GET /api/v1/riders/notifications/feed?category=all`
+- **Auth Required:** Yes
+- **Optional Query Param:** `category` (`all`, `trip_assignments`, `safety_weather`, `earnings_cashout`, `rewards_tier`, `fleet_care`).
+- **Description:** Returns the complete structured payload for the Rider Notifications & Dispatch Feed screen:
+  - `category_tabs` with live badge counts (`All Alerts: 7`, `Trip Assignments: 2`, `Safety & Weather: 2`, `Earnings & Cashout: 2`, `Rewards & Tier: 1`, `Fleet Care: 1`)
+  - `pinned_high_priority_alert` (`Bridge Toll & Route Alert • Ikoyi-Lekki Link Bridge`)
+  - `today` (`4 NEW` alerts: Escrow Released, Lekki & VI Surge Active, Expired Assignment `#KX-910`, Tier III Bonus Ready)
+  - `safeharbor_weather_banner` (`Rain forecast in Ikeja between 16:00 and 18:30`)
+  - `yesterday` (`Archived 24h`: Weekly Payout Queued `NGN 184,250`, Oil Change & Inspection Voucher)
+  - `rider_dispatch_chimes` settings (`override_silent_mode`, `Surge Ringer`, `SLA Warning`)
+
+### 9.6 Dismiss Expired Dispatch Offer or Alert Card ("Dismiss" Button)
+- **Endpoint:** `POST /api/v1/riders/notifications/:id/dismiss`
+- **Auth Required:** Yes
+
+### 9.7 Join Active Surge Zone ("Join Surge Zone" Button)
+- **Endpoint:** `POST /api/v1/riders/surge-zones/join`
+- **Auth Required:** Yes
+- **Request Body (JSON):**
+```json
+{
+  "corridor_name": "Lekki Phase 1 & VI Surge Zone",
+  "surge_bonus": 800
+}
+```
+
+### 9.8 Book Fleet Care Maintenance Slot ("Book Slot" on Oil Change Voucher)
+- **Endpoint:** `POST /api/v1/riders/fleet-care/book-slot`
+- **Auth Required:** Yes
+- **Request Body (JSON):**
+```json
+{
+  "partner_hub": "Motocheck Hub, Allen Ave, Ikeja",
+  "scheduled_date": "Tomorrow, 10:00 AM WAT",
+  "voucher_code": "VCH-MOTO-2026"
+}
+```
+
+### 9.9 Update Rider Dispatch Chimes Settings (Toggle Loud Ringer Override & Chime Tones)
+- **Endpoint:** `PATCH /api/v1/riders/chimes`
+- **Auth Required:** Yes
+- **Request Body (JSON):**
+```json
+{
+  "override_silent_mode": true,
+  "surge_ringer_tone": "default_surge",
+  "sla_warning_tone": "default_sla"
+}
+```
