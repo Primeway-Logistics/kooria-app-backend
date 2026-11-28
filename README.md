@@ -1,6 +1,6 @@
 # Kooria Express - Master Backend API (v3.4.1)
 
-This repository contains the complete Node.js/Express backend and Supabase integration for both the **Kooria Express Customer App** and **Kooria Rider Fleet App** (61 Operational Endpoints).
+This repository contains the complete Node.js/Express backend and Supabase integration for both the **Kooria Express Customer App** and **Kooria Rider Fleet App** (65 Operational Endpoints).
 
 ## Base URL
 - **Production URL (Live):** `https://kooria-express-api.onrender.com`
@@ -34,13 +34,14 @@ Authorization: Bearer <Supabase_Access_Token>
 
 ---
 
-## 2. Customer Auth, Phone OTP, Rider Portal Login & 4-Step KYC Onboarding
+## 2. Customer & Rider Auth, Forgot Password/PIN, Biometrics & NIN KYC Onboarding
 
 ### 2.1 Customer & Rider Sign Up ("Create a Kooria Account")
 - **Endpoint:** `POST /api/v1/auth/register`
 - **Auth Required:** No
-- **Description:** Registers a new user in Supabase Auth, auto-creates their `profiles` record and Kooria Wallet (`0` balance), and returns their `access_token`.
-- **Request Body (JSON):**
+- **Description:** Registers a new user in Supabase Auth, auto-creates their `profiles` record and Kooria Wallet (`0` balance), and returns their Bearer `access_token`.
+- **Notes:** For `"role": "rider"`, `full_name` is optional—riders only need `email`, `phone_number`, and `password` (plus an optional 4-digit `security_pin`, which defaults to `"1234"`). Their full name, DOB, gender, and address are auto-generated and locked during NIN verification (`2.7`).
+- **Request Body (Customer JSON):**
 ```json
 {
   "full_name": "Amina Yusuf",
@@ -50,11 +51,21 @@ Authorization: Bearer <Supabase_Access_Token>
   "role": "customer"
 }
 ```
+- **Request Body (Rider JSON):**
+```json
+{
+  "phone_number": "+2348012345678",
+  "email": "rider@example.com",
+  "password": "password123",
+  "role": "rider",
+  "security_pin": "1234"
+}
+```
 
-### 2.2 Customer Login with Phone or Email ("Welcome back")
+### 2.2 Customer & Rider Login with Phone or Email ("Welcome back")
 - **Endpoint:** `POST /api/v1/auth/login`
 - **Auth Required:** No
-- **Description:** Authenticates a customer using either their **Phone Number** (`+2348123456789`) OR **Email Address** (`name@domain.com`) plus their password, returning a fresh `access_token`.
+- **Description:** Authenticates a user using either their **Phone Number** (`+2348123456789`) OR **Email Address** (`name@domain.com`) plus their password, returning a fresh Bearer `access_token`.
 - **Request Body (JSON):**
 ```json
 {
@@ -64,13 +75,28 @@ Authorization: Bearer <Supabase_Access_Token>
 }
 ```
 
-### 2.3 Forgot Password Reset ("Forgot Password?")
+### 2.3 Forgot Password / Forgot Rider PIN (Step 1: Request 6-Digit Reset OTP)
 - **Endpoint:** `POST /api/v1/auth/forgot-password`
 - **Auth Required:** No
+- **Description:** Works for both Customers and Riders. Accepts `email`, `phone_number`, or `identifier` (including Rider ID `KR-402`), generates a 6-digit reset OTP valid for 15 minutes, and returns `dev_otp_preview` for immediate testing.
 - **Request Body (JSON):**
 ```json
 {
-  "email": "amina@example.com"
+  "identifier": "KR-402"
+}
+```
+
+### 2.3b Reset Password / Reset Rider PIN (Step 2: Verify OTP & Update Credentials)
+- **Endpoint:** `POST /api/v1/auth/reset-password`
+- **Auth Required:** No
+- **Description:** Verifies the 6-digit `otp_code` from Step 1 and updates the user's Supabase Auth `new_password` (min 8 chars) and/or 4-digit Rider `new_pin`.
+- **Request Body (JSON):**
+```json
+{
+  "identifier": "KR-402",
+  "otp_code": "582104",
+  "new_password": "newpassword123",
+  "new_pin": "5678"
 }
 ```
 
@@ -100,6 +126,7 @@ Authorization: Bearer <Supabase_Access_Token>
 ### 2.6 Rider Portal Fast Login (Mobile / Driver ID + Security Rider PIN)
 - **Endpoint:** `POST /api/v1/auth/rider-login`
 - **Auth Required:** No
+- **Description:** Authenticates a rider using their Driver ID (`KR-402`), Registered Mobile (`+2348012345678`), or Email + 4-digit `security_pin`, sets them online, and returns a live Supabase JWT Bearer `access_token` and `refresh_token`.
 - **Request Body (JSON):**
 ```json
 {
@@ -107,21 +134,54 @@ Authorization: Bearer <Supabase_Access_Token>
   "security_pin": "1234"
 }
 ```
-- **Notes:** `identifier` accepts either the rider's Driver ID (`KR-402`) or Registered Mobile (`+2348012345678`).
 
-### 2.7 Submit / Save 4-Step Rider Onboarding & KYC Verification ("Submit Documents" or "Save and continue later")
+### 2.6b Enroll Biometric Login (Fingerprint / FaceID)
+- **Endpoint:** `POST /api/v1/auth/biometric/register`
+- **Auth Required:** Yes
+- **Description:** Binds a device-generated `biometric_token` and optional `device_id` to the authenticated user's profile.
+- **Request Body (JSON):**
+```json
+{
+  "biometric_token": "device-secure-hash-99482",
+  "device_id": "iphone-15-pro-uuid"
+}
+```
+
+### 2.6c Biometric Fast Login (Fingerprint / FaceID)
+- **Endpoint:** `POST /api/v1/auth/biometric/login`
+- **Auth Required:** No
+- **Description:** Verifies the enrolled `biometric_token` (and `device_id` if set) and returns a fresh Bearer `access_token` and `refresh_token`. Automatically sets riders online.
+- **Request Body (JSON):**
+```json
+{
+  "identifier": "KR-402",
+  "biometric_token": "device-secure-hash-99482",
+  "device_id": "iphone-15-pro-uuid"
+}
+```
+
+### 2.7 Instant NIMC Live Sync NIN Verification (Auto-Generates Rider Profile)
+- **Endpoint:** `POST /api/v1/riders/onboarding/verify-nin`
+- **Auth Required:** Yes
+- **Description:** Validates an 11-digit National Identity Number (NIN) against NIMC, automatically populates and locks the rider's `full_name`, `dob`, `gender`, `home_address`, and `nin_verified: true` on their profile, and returns the `LIVE MATCH` verification card.
+- **Request Body (JSON):**
+```json
+{
+  "nin": "50123894712"
+}
+```
+
+### 2.8 Submit / Save 4-Step Rider Onboarding & KYC Verification ("Submit Documents" or "Save and continue later")
 - **Endpoint:** `POST /api/v1/riders/onboarding/kyc`
 - **Auth Required:** Yes
-- **Description:** Submits all 4 KYC compliance documents to Leadway Assurance, LASDRI & NPF E-Registry, or saves a draft when `"save_for_later": true` is passed.
+- **Description:** Submits all 4 KYC compliance documents to Leadway Assurance, LASDRI & NPF E-Registry, or saves a draft when `"save_for_later": true` is passed. Preserves the NIMC-locked `full_name` if `nin_verified` is true.
 - **Request Body (JSON):**
 ```json
 {
   "onboarding_step": 2,
   "save_for_later": false,
-  "full_name": "John Adebayo",
   "phone_number": "+2348012345678",
-  "nin_number": "VNIN-8821",
-  "nin_slip_url": "https://.../nin-slip.pdf",
+  "nin_number": "50123894712",
   "passport_photo_url": "https://.../selfie.jpg",
   "drivers_license": "LASDRI-2025-8821",
   "license_doc_url": "https://.../lasdri-front-back.jpg",
@@ -131,11 +191,11 @@ Authorization: Bearer <Supabase_Access_Token>
   "plate_number": "LAG-492-FK",
   "payout_bank_name": "Wema Bank Plc",
   "payout_account_number": "0123459128",
-  "payout_account_name": "John Adebayo"
+  "payout_account_name": "Chukwudi Emmanuel Okafor"
 }
 ```
 
-### 2.8 Upload Individual Rider KYC Document Slot ("SELECT FILE" / "CAPTURE")
+### 2.9 Upload Individual Rider KYC Document Slot ("SELECT FILE" / "CAPTURE")
 - **Endpoint:** `POST /api/v1/riders/onboarding/kyc/document`
 - **Auth Required:** Yes
 - **Description:** Uploads or updates an individual KYC card on Step 2 (`Identity & Vehicle Verification`).
@@ -143,16 +203,15 @@ Authorization: Bearer <Supabase_Access_Token>
 - **Request Body (JSON):**
 ```json
 {
-  "document_type": "nin_verification",
-  "file_url": "https://.../vnin-slip.pdf",
-  "document_number": "VNIN-8821"
+  "document_type": "passport_photo",
+  "file_url": "https://.../selfie.jpg"
 }
 ```
 
-### 2.9 Get Rider Onboarding Progress & 4-Card KYC Status
+### 2.10 Get Rider Onboarding Progress & 4-Card KYC Status
 - **Endpoint:** `GET /api/v1/riders/onboarding/status`
 - **Auth Required:** Yes
-- **Description:** Returns the 4-step progress tracker (`1. Personal -> 2. KYC Docs -> 3. Vehicle -> 4. Payout`) and the status/file URLs of the 4 KYC verification cards (`NIN Verification • NIMC Sync`, `Passport Photograph • Light background`, `ID Documentation • Front & Back`, `Motorcycle Registration • MOT Approved`).
+- **Description:** Returns the 4-step progress tracker (`1. Personal -> 2. KYC Docs -> 3. Vehicle -> 4. Payout`) and the status/details of the 4 KYC verification cards (`NIN Verification • NIMC Live Sync` with locked `verified_details`, `Passport Photograph • Light background`, `ID Documentation • Front & Back`, `Motorcycle Registration • MOT Approved`).
 
 ---
 
@@ -161,7 +220,7 @@ Authorization: Bearer <Supabase_Access_Token>
 ### 3.1 Get My Profile & Dashboard Stats
 - **Endpoint:** `GET /api/v1/users/me`
 - **Auth Required:** Yes
-- **Description:** Returns Customer stats (`total_orders`, `safedrop_score`, `co2_saved_kg`, `tier`) AND Rider Fleet profile (`rider_code`, `kyc_level`, `completion_rate`, `on_time_rate`, `safety_strikes`, `nin_number`, `drivers_license`, `git_insurance_policy`, bike telemetry, and `gear_inspection`).
+- **Description:** Returns Customer stats (`total_orders`, `safedrop_score`, `co2_saved_kg`, `tier`) AND Rider Fleet profile (`rider_code`, `kyc_level`, `completion_rate`, `on_time_rate`, `safety_strikes`, `nin_number`, `nin_verified`, `dob`, `gender`, `home_address`, `drivers_license`, `git_insurance_policy`, bike telemetry, and `gear_inspection`).
 
 ### 3.2 Update Profile, Preferences, Next of Kin & Payout Bank
 - **Endpoint:** `PATCH /api/v1/users/me`
